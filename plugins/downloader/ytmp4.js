@@ -1,5 +1,4 @@
-import yts from 'yt-search'
-import { saveTube } from '../../lib/scrape/youtube.js'
+import { downloadYoutube, searchYoutube } from '../../lib/scrape/youtube.js'
 
 let handler = async (m, { conn, text, usedPrefix, command }) => {
   if (!text) {
@@ -22,8 +21,8 @@ let handler = async (m, { conn, text, usedPrefix, command }) => {
     let url = query
 
     if (!/^https?:\/\//i.test(query)) {
-      const search = await yts(query)
-      const video = search.videos[0]
+      const videos = await searchYoutube(query)
+      const video = videos[0]
 
       if (!video) {
         throw 'Video tidak ditemukan.'
@@ -32,7 +31,7 @@ let handler = async (m, { conn, text, usedPrefix, command }) => {
       url = video.url
     }
 
-    const data = await saveTube(url, 'video', resolusi)
+    const data = await downloadYoutube(url, 'video', resolusi)
 
     if (!data?.downloadUrl) {
       throw new Error('Gagal mendapatkan file video.')
@@ -64,3 +63,4 @@ handler.command = /^(playvid|ytmp4)$/i
 handler.limit = true
 
 export default handler
+  

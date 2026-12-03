@@ -1,4 +1,4 @@
-import yts from 'yt-search'
+import { searchYoutube } from '../../lib/scrape/youtube.js'
 
 let handler = async (m, { conn, text, usedPrefix, command }) => {
   if (!text) {
@@ -8,8 +8,7 @@ let handler = async (m, { conn, text, usedPrefix, command }) => {
   await m.react('🕒')
 
   try {
-    const search = await yts(text)
-    const videos = search.videos
+    const videos = await searchYoutube(text)
 
     if (!videos.length) {
       await m.react('❌')
@@ -18,7 +17,7 @@ let handler = async (m, { conn, text, usedPrefix, command }) => {
 
     const video = videos[0]
 
-    const caption = `*\`Play Music\`*\n\n✿ Title : ${video.title}\n✿ Duration : ${video.timestamp || '-'}\n✿ Views : ${formatNumber(video.views)}\n✿ Channel : ${video.author.name}${video.author.verified ? ' ✓' : ''}\n✿ Upload : ${video.ago || '-'}\n\nSilakan pilih format download di bawah.`
+    const caption = `*\`Play Music\`*\n\n✿ Title : ${video.title}\n✿ Duration : ${video.timestamp || '-'}\n✿ Views : ${formatNumber(video.views)}\n✿ Channel : ${video.author?.name || '-'}${video.author?.verified ? ' ✓' : ''}\n✿ Upload : ${video.ago || '-'}\n\nSilakan pilih format download di bawah.`
 
     await new ButtonV2(conn)
       .setBody(caption)

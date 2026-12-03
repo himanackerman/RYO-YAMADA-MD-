@@ -1,3 +1,5 @@
+import { scrapeSpotify } from '../../lib/scrape/spotidown.js'
+
 let handler = async (m, { conn, text, usedPrefix, command }) => {
   if (!text) {
     return m.reply(`Contoh:
@@ -8,52 +10,27 @@ ${usedPrefix + command} https://open.spotify.com/track/3M0lSi5WW79CXQamgSBIjx`)
   await m.react('🕒')
 
   try {
-    let url = text
-
-    if (!/^https?:\/\/open\.spotify\.com\/track\//i.test(text)) {
-      const search = await fetch(
-        `${global.APIs.nexray}/search/spotify?q=${encodeURIComponent(text)}`
-      )
-      const s = await search.json()
-
-      if (!s?.status || !s.result?.length) {
-        await m.react('❌')
-        return m.reply('❌ Lagu tidak ditemukan.')
-      }
-
-      url = s.result[0].url
-    }
-
-    const res = await fetch(
-      `${global.APIs.nexray}/downloader/spotify?url=${encodeURIComponent(url)}`
-    )
-    const data = await res.json()
-
-    if (!data?.status) {
+    const data = await scrapeSpotify(text.trim())
+    if (!data?.download?.mp3) {
       await m.react('❌')
-      return m.reply('❌ Gagal mengunduh lagu.')
+      return m.reply('❌ Lagu tidak ditemukan atau gagal mengunduh lagu.')
     }
 
-    const search = await fetch(
-      `${global.APIs.nexray}/search/spotify?q=${encodeURIComponent(data.result.title + ' ' + data.result.artist)}`
-    )
-    const s = await search.json()
-    const info = s.result?.[0] || {}
-
+    const title = data.title || 'Spotify Audio'
     const caption = `*\`Spotify Downloader\`*
 
-✿ Title : ${data.result.title}
-✿ Artist : ${data.result.artist}
-✿ Album : ${info.album || '-'}
-✿ Duration : ${info.duration || '-'}
-✿ Release : ${info.release_date || '-'}
-✿ Popularity : ${info.popularity ?? '-'}`
+✿ Title : ${title}
+✿ Artist : ${data.artist || '-'}
+✿ Album : ${data.album || '-'}
+✿ Duration : ${data.duration || '-'}
+✿ Release : ${data.releaseYear || '-'}`
 
-    if (info.thumbnail) {
+    const coverUrl = data.download.coverHd || data.cover
+    if (coverUrl) {
       await conn.sendMessage(
         m.chat,
         {
-          image: { url: info.thumbnail },
+          image: { url: coverUrl },
           caption
         },
         { quoted: m }
@@ -62,19 +39,23 @@ ${usedPrefix + command} https://open.spotify.com/track/3M0lSi5WW79CXQamgSBIjx`)
       await m.reply(caption)
     }
 
+    const audioRes = await fetch(data.download.mp3)
+    if (!audioRes.ok) throw new Error(`Gagal mengunduh audio (${audioRes.status})`)
+    const audioBuffer = Buffer.from(await audioRes.arrayBuffer())
+
     await conn.sendMessage(
       m.chat,
       {
-        audio: { url: data.result.url },
+        audio: audioBuffer,
         mimetype: 'audio/mpeg',
-        fileName: `${data.result.title}.mp3`
+        fileName: `${title.replace(/[\\/:*?"<>|]/g, '_')}.mp3`
       },
       { quoted: m }
     )
 
     await m.react('✅')
   } catch (e) {
-    console.error(e)
+    console.error('[spotify error]', e)
     await m.react('❌')
     m.reply('❌ Terjadi kesalahan.')
   }

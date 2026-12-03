@@ -1,5 +1,4 @@
-import yts from 'yt-search'
-import { saveTube } from '../../lib/scrape/youtube.js'
+import { downloadYoutube, searchYoutube } from '../../lib/scrape/youtube.js'
 
 let handler = async (m, { conn, text }) => {
   if (!text) throw `Contoh:
@@ -12,13 +11,13 @@ let handler = async (m, { conn, text }) => {
     let url = text.trim()
 
     if (!/^https?:\/\//i.test(url)) {
-      const search = await yts(url)
-      const video = search.videos[0]
+      const videos = await searchYoutube(url)
+      const video = videos[0]
       if (!video) throw 'Video tidak ditemukan.'
       url = video.url
     }
 
-    const data = await saveTube(url, 'audio', '128')
+    const data = await downloadYoutube(url, 'audio', '128')
 
     if (!data?.downloadUrl) {
       throw new Error('Gagal mendapatkan file audio.')
