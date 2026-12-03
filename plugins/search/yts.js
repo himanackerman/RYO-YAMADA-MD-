@@ -4,7 +4,7 @@ ryo Yamada md
 follow my channel https://whatsapp.com/channel/0029VbAYjQgKrWQulDTYcg2K
 */
 
-import yts from 'yt-search'
+import { searchYoutube } from '../../lib/scrape/youtube.js'
 
 let handler = async (m, { text, conn, usedPrefix, command }) => {
   if (!text) throw `Masukkan judul!
@@ -12,8 +12,7 @@ let handler = async (m, { text, conn, usedPrefix, command }) => {
 Contoh:
 ${usedPrefix + command} dj 30 detik`
 
-  let search = await yts(text)
-  let videos = search.videos.slice(0, 10)
+  let videos = (await searchYoutube(text)).slice(0, 10)
 
   if (!videos.length) throw 'Video tidak ditemukan.'
 
