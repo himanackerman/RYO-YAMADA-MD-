@@ -8,20 +8,7 @@
 
 import { downloadContentFromMessage } from 'baileys'
 import axios from 'axios'
-import FormData from 'form-data'
-
-async function uguu(buffer, filename = 'image.jpg', mime = 'image/jpeg') {
-  const form = new FormData()
-  form.append('files[]', buffer, { filename, contentType: mime })
-
-  const res = await axios.post('https://uguu.se/upload', form, {
-    headers: form.getHeaders()
-  })
-
-  return {
-    url: res.data.files[0].url
-  }
-}
+import tempUpload from '../../lib/scrape/tempupload.js'
 
 function getMediaContent(obj) {
   if (!obj) return { mtype: '', content: {} }
@@ -119,17 +106,17 @@ let handler = async (m, { conn, text, usedPrefix, command }) => {
     }
 
     if (imageBuffers.length >= 2) {
-      const upload1 = await uguu(imageBuffers[0], 'pp1.jpg', 'image/jpeg')
-      const upload2 = await uguu(imageBuffers[1], 'pp2.jpg', 'image/jpeg')
+      const upload1 = await tempUpload(imageBuffers[0], 'pp1.jpg', 'image/jpeg')
+      const upload2 = await tempUpload(imageBuffers[1], 'pp2.jpg', 'image/jpeg')
       pp1Url = upload1.url
       pp2Url = upload2.url
     } else if (imageBuffers.length === 1) {
-      const upload1 = await uguu(imageBuffers[0], 'pp1.jpg', 'image/jpeg')
+      const upload1 = await tempUpload(imageBuffers[0], 'pp1.jpg', 'image/jpeg')
       pp1Url = upload1.url
       let ppUser = await conn.profilePictureUrl(m.sender, 'image').catch(() => null)
       if (ppUser) {
         const res = await axios.get(ppUser, { responseType: 'arraybuffer' })
-        const up = await uguu(Buffer.from(res.data), 'pp2.jpg', 'image/jpeg')
+        const up = await tempUpload(Buffer.from(res.data), 'pp2.jpg', 'image/jpeg')
         pp2Url = up.url
       }
     } else {
@@ -142,8 +129,8 @@ let handler = async (m, { conn, text, usedPrefix, command }) => {
           axios.get(targetPP, { responseType: 'arraybuffer' })
         ])
         const [up1, up2] = await Promise.all([
-          uguu(Buffer.from(res1.data), 'pp1.jpg', 'image/jpeg'),
-          uguu(Buffer.from(res2.data), 'pp2.jpg', 'image/jpeg')
+          tempUpload(Buffer.from(res1.data), 'pp1.jpg', 'image/jpeg'),
+          tempUpload(Buffer.from(res2.data), 'pp2.jpg', 'image/jpeg')
         ])
         pp1Url = up1.url
         pp2Url = up2.url

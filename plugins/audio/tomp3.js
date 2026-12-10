@@ -1,5 +1,5 @@
 import axios from 'axios'
-import FormData from 'form-data'
+import tempUpload from '../../lib/scrape/tempupload.js'
 
 async function tomp3(url) {
  const h = {
@@ -62,33 +62,16 @@ async function tomp3(url) {
  return await checkjobs()
 }
 
-async function Uguu(buffer, filename) {
- const form = new FormData()
- form.append('files[]', buffer, { filename })
-
- const { data } = await axios.post('https://uguu.se/upload.php', form, {
- headers: form.getHeaders()
- })
-
- if (data.files?.[0]) {
- return {
- name: data.files[0].name,
- url: data.files[0].url,
- size: data.files[0].size
- }
- }
- throw new Error('Upload gagal')
-}
-
 let handler = async (m, { conn }) => {
  const q = m.quoted ? m.quoted : m
  const mime = (q.msg || q).mimetype || ''
- 
+
  if (!mime.startsWith('video/')) return m.reply('Mana Videonya Bambang_-')
- 
+
  m.reply('Wait...')
  const buffer = await q.download()
- const mp3Url = await tomp3(await Uguu(buffer, 'video.mp4').then(res => res.url))
+ const { url: videoUrl } = await tempUpload(buffer, 'video.mp4', mime || 'video/mp4')
+ const mp3Url = await tomp3(videoUrl)
  
  await conn.sendMessage(m.chat, { 
  document: { url: mp3Url },

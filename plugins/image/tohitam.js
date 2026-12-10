@@ -6,26 +6,8 @@
  * Channel : https://whatsapp.com/channel/0029VbAYjQgKrWQulDTYcg2K
  Api : https://api-faa.my.id
  */
-import axios from "axios"
-import FormData from "form-data"
 import fetch from "node-fetch"
-
-async function uguu(buffer) {
-  try {
-    const form = new FormData()
-    form.append("files[]", buffer, "image.jpg")
-
-    const { data } = await axios.post(
-      "https://uguu.se/upload",
-      form,
-      { headers: form.getHeaders() }
-    )
-
-    return data?.files?.[0]?.url || null
-  } catch {
-    return null
-  }
-}
+import tempUpload from "../../lib/scrape/tempupload.js"
 
 let handler = async (m, { conn, command }) => {
   try {
@@ -48,7 +30,8 @@ ${list}`
     let buffer = await q.download()
     if (!buffer) return m.reply("❌ Gagal mengambil gambar")
 
-    let imageUrl = await uguu(buffer)
+    const upload = await tempUpload(buffer, "image.jpg", mime || "image/jpeg").catch(() => null)
+    let imageUrl = upload?.url || null
     if (!imageUrl) return m.reply("❌ Upload gambar gagal")
 
     let apiUrl = `https://api-faa.my.id/faa/${command}?url=${encodeURIComponent(imageUrl)}`

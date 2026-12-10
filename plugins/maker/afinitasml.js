@@ -1,4 +1,4 @@
-import uguu from '../../lib/scrape/uguu.js'
+import tempUpload from '../../lib/scrape/tempupload.js'
 import { downloadContentFromMessage } from 'baileys'
 import axios from 'axios'
 
@@ -54,7 +54,7 @@ let handler = async (m, { conn, text, usedPrefix, command }) => {
     if (isMedia) {
       let buffer = await extractBuffer(q)
       if (buffer && buffer.length) {
-        let upload = await uguu(buffer, 'afinitas.jpg', 'image/jpeg')
+        let upload = await tempUpload(buffer, 'afinitas.jpg', 'image/jpeg')
         imageUrl = upload.url
       }
     }
@@ -63,7 +63,7 @@ let handler = async (m, { conn, text, usedPrefix, command }) => {
       let pp = await conn.profilePictureUrl(m.quoted ? m.quoted.sender : m.sender, 'image').catch(() => null)
       if (pp) {
         let res = await axios.get(pp, { responseType: 'arraybuffer' })
-        let upload = await uguu(Buffer.from(res.data), 'afinitas.jpg', 'image/jpeg')
+        let upload = await tempUpload(Buffer.from(res.data), 'afinitas.jpg', 'image/jpeg')
         imageUrl = upload.url
       }
     }

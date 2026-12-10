@@ -8,18 +8,7 @@
  */
 
 import axios from 'axios'
-import FormData from 'form-data'
-
-async function uploadUguu(buffer) {
-  let form = new FormData()
-  form.append('files[]', buffer, 'image.jpg')
-
-  const { data } = await axios.post('https://uguu.se/upload.php', form, {
-    headers: form.getHeaders()
-  })
-
-  return data.files[0].url
-}
+import tempUpload from '../../lib/scrape/tempupload.js'
 
 let handler = async (m, { conn, text, usedPrefix, command }) => {
   let q = m.quoted
@@ -36,7 +25,7 @@ ${usedPrefix + command} halo cihuyy`)
 
   if (/image/.test(mime)) {
     let media = await (q ? q.download() : m.download())
-    imageUrl = await uploadUguu(media)
+    imageUrl = (await tempUpload(media, 'image.jpg', mime || 'image/jpeg')).url
   }
 
   let message = text?.trim() || ' '
@@ -71,7 +60,7 @@ ${usedPrefix + command} halo cihuyy`)
     )
 
     let buffer = Buffer.from(res.data)
-    let url = await uploadUguu(buffer)
+    let { url } = await tempUpload(buffer, 'iqcv2.png', 'image/png')
 
     await conn.sendMessage(m.chat, {
       image: { url }

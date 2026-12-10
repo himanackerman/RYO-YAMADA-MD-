@@ -1,17 +1,5 @@
 import fetch from 'node-fetch'
-import axios from 'axios'
-import FormData from 'form-data'
-import fs from 'fs'
-import path from 'path'
-
-async function uguu(filePath) {
-  const form = new FormData()
-  form.append('files[]', fs.createReadStream(filePath))
-  const { data } = await axios.post('https://uguu.se/upload', form, {
-    headers: { ...form.getHeaders() }
-  })
-  return data.files[0].url
-}
+import tempUpload from '../../lib/scrape/tempupload.js'
 
 let handler = async (m, { conn }) => {
   await m.react('✨')
@@ -37,14 +25,10 @@ let handler = async (m, { conn }) => {
   let buffer = await q.download().catch(() => null)
   if (!buffer) return
 
-  // buat temp file
-  let ext = mime.split('/')[1] || 'png'
-  let tempFile = path.join(process.cwd(), `toblonde_${Date.now()}.${ext}`)
-  fs.writeFileSync(tempFile, buffer)
+  let ext = mime.split('/')[1]?.split(';')[0] || 'png'
 
   try {
-    // upload ke uguu
-    let srcUrl = await uguu(tempFile)
+    const { url: srcUrl } = await tempUpload(buffer, `toblonde.${ext}`, mime)
 
     let apiUrl = `https://api-faa.my.id/faa/toblonde?url=${encodeURIComponent(srcUrl)}`
     let res = await fetch(apiUrl)
@@ -67,8 +51,6 @@ let handler = async (m, { conn }) => {
       { text: '❌ Gagal memproses gambar' },
       { quoted: global.fkontak }
     )
-  } finally {
-    if (fs.existsSync(tempFile)) fs.unlinkSync(tempFile)
   }
 }
 

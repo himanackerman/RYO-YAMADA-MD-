@@ -1,4 +1,4 @@
-import uguu from '../../lib/scrape/uguu.js'
+import tempUpload from '../../lib/scrape/tempupload.js'
 import { downloadContentFromMessage } from 'baileys'
 
 function getMediaContent(obj) {
@@ -65,9 +65,9 @@ let handler = async (m, { conn, text, usedPrefix, command }) => {
     const buffer = await extractBuffer(q)
     if (!buffer || !buffer.length) throw new Error('Gagal mengunduh gambar.')
 
-    const upload = await uguu(buffer, 'editimg.jpg', 'image/jpeg')
+    const upload = await tempUpload(buffer, 'editimg.jpg', 'image/jpeg')
     const imageUrl = upload?.url
-    if (!imageUrl) throw new Error('Gagal upload gambar ke Uguu.')
+    if (!imageUrl) throw new Error('Gagal upload gambar.')
 
     const promptEnc = encodeURIComponent(text.trim())
     const primaryUrl = `https://api-faa.my.id/faa/nano-banana?url=${encodeURIComponent(imageUrl)}&prompt=${promptEnc}`
