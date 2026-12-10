@@ -25,6 +25,8 @@ import { exec, execFile } from 'child_process'
 import { promisify } from 'util'
 import { randomBytes } from 'crypto'
 import { executeWMexQuery } from 'baileys/lib/Socket/mex.js'
+import { QueryIds, XWAPaths } from 'baileys/lib/Types/index.js'
+import { getBinaryNodeChild, S_WHATSAPP_NET } from 'baileys/lib/WABinary/index.js'
 
 ensureAudioStickerPatched()
 
@@ -256,60 +258,205 @@ const convertToOpus = (inPath, outPath) =>
     )
   })
 
-async function getAdminChannels(conn) {
+async function fetchChannelMetaRaw(conn, jid) {
+  const resultNode = await conn.query({
+    tag: 'iq',
+    attrs: {
+      id: conn.generateMessageTag(),
+      type: 'get',
+      to: S_WHATSAPP_NET,
+      xmlns: 'w:mex'
+    },
+    content: [
+      {
+        tag: 'query',
+        attrs: { query_id: QueryIds.METADATA },
+        content: Buffer.from(
+          JSON.stringify({
+            variables: {
+              fetch_creation_time: false,
+              fetch_full_image: false,
+              fetch_viewer_metadata: true,
+              input: { key: jid, type: 'JID' }
+            }
+          }),
+          'utf-8'
+        )
+      }
+    ]
+  })
+
+  const child = getBinaryNodeChild(resultNode, 'result')
+  if (!child?.content) return null
+
+  const buf = Buffer.isBuffer(child.content)
+    ? child.content
+    : Buffer.from(String(child.content), 'utf-8')
+  const rawText = buf.toString('utf-8')
+
   try {
-    const result = await executeWMexQuery(
-      {},
-      '6388546374527196',
-      'xwa2_newsletter_subscribed',
-      conn.query,
-      conn.generateMessageTag
-    )
+    const json = JSON.parse(rawText)
+    const meta = json?.data?.[XWAPaths.xwa2_newsletter_metadata] || json?.data?.xwa2_newsletter || json?.data?.result
+    if (meta) {
+      return {
+        id: meta.id || jid,
+        name: meta.thread_metadata?.name?.text || meta.name || 'Saluran WhatsApp',
+        role: (meta.viewer_metadata?.role || meta.thread_metadata?.viewer_metadata?.role || '').toUpperCase(),
+        subscribers: meta.thread_metadata?.subscribers_count || 0
+      }
+    }
+  } catch {}
 
-    const list = Array.isArray(result) ? result : (result?.newsletters || [])
+  const vMatch = rawText.match(/(?:VERIFIED|UNVERIFIED)/)
+  const roleSearchArea = vMatch ? rawText.slice(vMatch.index) : rawText.slice(-200)
+  const roleMatches = [...roleSearchArea.matchAll(/(OWNER|ADMIN|SUBSCRIBER|GUEST)/g)]
+  const role = roleMatches.length ? roleMatches[roleMatches.length - 1][1] : ''
 
-    const adminChannels = list.filter(ch => {
-      const role = (
-        ch?.viewer_metadata?.role ||
-        ch?.role ||
-        ch?.thread_metadata?.viewer_metadata?.role ||
-        ''
-      ).toUpperCase()
+  let name = ''
+  const stateIdx = buf.indexOf('ACTIVE') !== -1 ? buf.indexOf('ACTIVE') + 6 : (buf.indexOf('SUSPENDED') !== -1 ? buf.indexOf('SUSPENDED') + 9 : -1)
+  if (stateIdx !== -1 && stateIdx + 2 < buf.length) {
+    for (const offset of [1, 2]) {
+      if (stateIdx + offset >= buf.length) break
+      const [strLen, strStart] = readVarint(buf, stateIdx + offset)
+      if (strLen > 1 && strLen < 200 && strStart + strLen <= buf.length) {
+        const tail = buf.subarray(strStart + strLen, strStart + strLen + 16).toString('utf-8')
+        const nextByte = buf[strStart + strLen]
+        if (nextByte === undefined || nextByte < 0x20 || /^1[5-9]\d{14}/.test(tail) || /^\/m\d+\/v\//.test(tail)) {
+          const candidate = buf.subarray(strStart, strStart + strLen).toString('utf-8').trim()
+          if (candidate && !candidate.includes('@newsletter') && !/^https?:\/\//i.test(candidate)) {
+            name = candidate
+            break
+          }
+        }
+      }
+    }
+  }
 
-      return role === 'ADMIN' || role === 'OWNER'
-    }).map(ch => {
-      const id = ch.id || ch.jid
-      const name = ch.thread_metadata?.name?.text || ch.name || 'Saluran WhatsApp'
-      const role = (ch?.viewer_metadata?.role || ch?.role || 'ADMIN').toUpperCase()
-      const subscribers = ch.thread_metadata?.subscribers_count || ch.subscribers || 0
+  if (!name) {
+    const afterState = stateIdx !== -1 ? buf.subarray(stateIdx).toString('utf-8') : rawText
+    const m = afterState.match(/([^\x00-\x1F]{2,80}?)(?=1[5-9]\d{14}|\/m\d+\/v\/|[\x00-\x1F]|$)/)
+    if (m?.[1]) {
+      const cleaned = m[1].trim()
+      if (cleaned && !cleaned.includes('@newsletter') && !/^https?:\/\//i.test(cleaned)) {
+        name = cleaned
+      }
+    }
+  }
 
-      return { id, name, role, subscribers }
+  return {
+    id: jid,
+    name: name || `Saluran (${jid.split('@')[0]})`,
+    role,
+    subscribers: '-'
+  }
+}
+
+async function getAdminChannels(conn) {
+  const adminChannels = []
+  const seen = new Set()
+  const discoveredJids = new Set()
+
+  const addChannel = (id, name, role = 'ADMIN', subscribers = 0) => {
+    if (!id || seen.has(id)) return
+    seen.add(id)
+    adminChannels.push({ id, name, role, subscribers })
+  }
+
+  try {
+    const resultNode = await conn.query({
+      tag: 'iq',
+      attrs: {
+        id: conn.generateMessageTag(),
+        type: 'get',
+        to: S_WHATSAPP_NET,
+        xmlns: 'w:mex'
+      },
+      content: [
+        {
+          tag: 'query',
+          attrs: { query_id: '6388546374527196' },
+          content: Buffer.from(JSON.stringify({ variables: {} }), 'utf-8')
+        }
+      ]
     })
 
-    if (!adminChannels.length && global.ch && global.ch.endsWith('@newsletter')) {
-      adminChannels.push({
-        id: global.ch,
-        name: global.chname || 'Saluran Utama (Setting)',
-        role: 'OWNER/ADMIN',
-        subscribers: '-'
-      })
-    }
+    const child = getBinaryNodeChild(resultNode, 'result')
+    if (child?.content) {
+      const rawText = Buffer.isBuffer(child.content)
+        ? child.content.toString('utf-8')
+        : String(child.content)
 
-    return adminChannels
+      let parsedJson = null
+      try {
+        parsedJson = JSON.parse(rawText)
+      } catch {}
+
+      if (parsedJson) {
+        const result = parsedJson?.data?.xwa2_newsletter_subscribed ?? parsedJson?.data
+        const list = Array.isArray(result) ? result : (result?.newsletters || [])
+
+        for (const ch of list) {
+          const role = (
+            ch?.viewer_metadata?.role ||
+            ch?.role ||
+            ch?.thread_metadata?.viewer_metadata?.role ||
+            ''
+          ).toUpperCase()
+
+          if (role === 'ADMIN' || role === 'OWNER') {
+            const id = ch.id || ch.jid
+            const name = ch.thread_metadata?.name?.text || ch.name || 'Saluran WhatsApp'
+            const subscribers = ch.thread_metadata?.subscribers_count || ch.subscribers || 0
+            addChannel(id, name, role, subscribers)
+          }
+        }
+      } else {
+        for (const m of rawText.matchAll(/120363\d{10,}@newsletter/g)) {
+          discoveredJids.add(m[0])
+        }
+      }
+    }
   } catch (err) {
-    console.error('[upch getAdminChannels error]:', err.message)
-
-    if (global.ch && global.ch.endsWith('@newsletter')) {
-      return [{
-        id: global.ch,
-        name: global.chname || 'Saluran Utama (Setting)',
-        role: 'OWNER/ADMIN',
-        subscribers: '-'
-      }]
-    }
-
-    return []
+    console.error('[upch getAdminChannels wmex error]:', err.message)
   }
+
+  for (const j of Object.keys(conn.chats || {})) {
+    if (j.endsWith('@newsletter')) discoveredJids.add(j)
+  }
+  for (const j of Object.keys(global.db?.data?.chats || {})) {
+    if (j.endsWith('@newsletter')) discoveredJids.add(j)
+  }
+  if (Array.isArray(global.chList)) {
+    for (const j of global.chList) {
+      if (typeof j === 'string' && j.endsWith('@newsletter')) discoveredJids.add(j)
+    }
+  }
+
+  const toCheck = [...discoveredJids].filter(j => !seen.has(j))
+  if (toCheck.length) {
+    const metas = await Promise.all(
+      toCheck.map(jid => fetchChannelMetaRaw(conn, jid).catch(() => null))
+    )
+    for (const meta of metas) {
+      if (!meta) continue
+      if (meta.role === 'ADMIN' || meta.role === 'OWNER') {
+        const name = meta.id === global.chId && global.newsletterName
+          ? global.newsletterName
+          : meta.name
+        addChannel(meta.id, name, meta.role, meta.subscribers)
+      }
+    }
+  }
+
+  if (!adminChannels.length && Array.isArray(global.chList) && global.chList.length) {
+    for (const jid of global.chList) {
+      if (typeof jid === 'string' && jid.endsWith('@newsletter')) {
+        addChannel(jid, `Saluran (${jid.split('@')[0]})`, 'OWNER/ADMIN', '-')
+      }
+    }
+  }
+
+  return adminChannels
 }
 
 async function sendToChannel(conn, targetJid, draft) {
@@ -470,6 +617,49 @@ let handler = async (m, { conn, text, command, usedPrefix, isOwner }) => {
       `✿ Status : Akses ditolak\n` +
       `✿ Info : Khusus Owner bot`
     )
+  }
+
+  if ((command === 'upch' || command === 'listch') && /^debug$/i.test((text || '').trim())) {
+    const dbg = []
+    try {
+      const resultNode = await conn.query({
+        tag: 'iq',
+        attrs: { id: conn.generateMessageTag(), type: 'get', to: S_WHATSAPP_NET, xmlns: 'w:mex' },
+        content: [{ tag: 'query', attrs: { query_id: '6388546374527196' }, content: Buffer.from(JSON.stringify({ variables: {} }), 'utf-8') }]
+      })
+      const child = getBinaryNodeChild(resultNode, 'result')
+      const raw = child?.content
+        ? (Buffer.isBuffer(child.content) ? child.content.toString('utf-8') : String(child.content))
+        : ''
+      dbg.push(`node: ${resultNode?.tag} attrs=${JSON.stringify(resultNode?.attrs || {})}`)
+      dbg.push(`child: ${child?.tag || 'none'} len=${raw.length}`)
+      dbg.push(`raw[0..250]: ${raw.slice(0, 250).replace(/[^\x20-\x7E]/g, '.')}`)
+      const ids = [...new Set([...raw.matchAll(/120363\d{10,}(?:@newsletter)?/g)].map(x => x[0]))]
+      dbg.push(`ids in raw (${ids.length}): ${ids.join(', ') || '-'}`)
+      if (ids[0]) {
+        const mNode = await conn.query({
+          tag: 'iq',
+          attrs: { id: conn.generateMessageTag(), type: 'get', to: S_WHATSAPP_NET, xmlns: 'w:mex' },
+          content: [{
+            tag: 'query',
+            attrs: { query_id: QueryIds.METADATA },
+            content: Buffer.from(JSON.stringify({ variables: { fetch_creation_time: false, fetch_full_image: false, fetch_viewer_metadata: true, input: { key: ids[0], type: 'JID' } } }), 'utf-8')
+          }]
+        })
+        const mChild = getBinaryNodeChild(mNode, 'result')
+        const mRaw = mChild?.content ? (Buffer.isBuffer(mChild.content) ? mChild.content.toString('utf-8') : String(mChild.content)) : ''
+        dbg.push(`meta[0] len=${mRaw.length} tail: ${mRaw.slice(-450).replace(/[^\x20-\x7E]/g, '.')}`)
+        const parsed0 = await fetchChannelMetaRaw(conn, ids[0]).catch(() => null)
+        dbg.push(`parsed[0]: ${JSON.stringify(parsed0)}`)
+      }
+    } catch (e) {
+      dbg.push(`wmex err: ${e.message}`)
+    }
+    const cChats = Object.keys(conn.chats || {}).filter(j => j.endsWith('@newsletter'))
+    const dChats = Object.keys(global.db?.data?.chats || {}).filter(j => j.endsWith('@newsletter'))
+    dbg.push(`conn.chats (${cChats.length}): ${cChats.join(', ') || '-'}`)
+    dbg.push(`db.chats (${dChats.length}): ${dChats.join(', ') || '-'}`)
+    return m.reply(dbg.join('\n'))
   }
 
   if (command === 'listch') {
