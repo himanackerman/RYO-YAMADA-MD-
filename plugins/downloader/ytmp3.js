@@ -1,4 +1,4 @@
-import { downloadYoutube, searchYoutube } from '../../lib/scrape/youtube.js'
+import { downloadYoutube, fetchYoutubeMediaBuffer, searchYoutube } from '../../lib/scrape/youtube.js'
 
 let handler = async (m, { conn, text }) => {
   if (!text) throw `Contoh:
@@ -23,8 +23,10 @@ let handler = async (m, { conn, text }) => {
       throw new Error('Gagal mendapatkan file audio.')
     }
 
+    const { buffer } = await fetchYoutubeMediaBuffer(data.downloadUrl, data.headers)
+
     await conn.sendMessage(m.chat, {
-      audio: { url: data.downloadUrl },
+      audio: buffer,
       mimetype: 'audio/mpeg',
       fileName: `${data.title || 'audio'}.mp3`,
       ptt: false

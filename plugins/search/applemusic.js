@@ -1,44 +1,48 @@
 import axios from 'axios'
 
 let handler = async (m, { conn, text, usedPrefix, command }) => {
-    await m.react('✨')
+  if (!text) {
+    return m.reply(`Contoh: ${usedPrefix + command} Swim chase atlantic`)
+  }
 
-    if (!text) {
-        return m.reply(`Contoh penggunaan:
-${usedPrefix + command} cinta untuk starla`)
+  await m.react('🕒')
+
+  try {
+    const url = `${global.APIs.nexray}/search/applemusic?q=${encodeURIComponent(text.trim())}`
+    const { data } = await axios.get(url, { timeout: 20000 })
+
+    if (!data?.status || !Array.isArray(data?.result) || !data.result.length) {
+      await m.react('❌')
+      return m.reply('Hasil tidak ditemukan di Apple Music.')
     }
 
-    try {
-        const url = `${global.APIs.deline}/search/applemusic?q=${encodeURIComponent(text)}`
-        const { data } = await axios.get(url)
+    const items = data.result.slice(0, 10)
+    const listText = items
+      .map(
+        (item, i) =>
+          `${i + 1}. *${item.title || '-'}*\n   ${item.subtitle || '-'}\n   ${item.link || '-'}`
+      )
+      .join('\n\n')
 
-        if (!data.status || !data.result.length) {
-            throw 'Lagu tidak ditemukan'
-        }
+    const caption = `✿ *Apple Music Search*\n✿ *Query:* ${text.trim()}\n\n${listText}`
+    const firstImage = items.find((item) => item.image)?.image
 
-        const list = data.result.slice(0, 5)
-
-        let caption = `*\`Apple Music Search\`*\n\n`
-
-        for (let i = 0; i < list.length; i++) {
-            let v = list[i]
-            caption += `${i + 1}. *${v.title}*\n`
-            caption += `✿ Artist : ${v.artist.name}\n`
-            caption += `✿ Song : ${v.song}\n`
-            caption += `✿ Link : ${v.artist.url}\n\n`
-        }
-
-        m.reply(caption.trim())
-
-    } catch (e) {
-        console.error(e)
-        m.reply('Gagal mencari di Apple Music.')
+    if (firstImage) {
+      await conn.sendMessage(m.chat, { image: { url: firstImage }, caption }, { quoted: m })
+    } else {
+      await m.reply(caption)
     }
+
+    await m.react('✅')
+  } catch (err) {
+    await m.react('❌')
+    return m.reply(`Gagal mencari di Apple Music: ${err?.message || err}`)
+  }
 }
 
-handler.help = ['applemusicsearch']
+handler.help = ['aplemusicsearch <query>']
 handler.tags = ['search']
-handler.command = /^applemusicsearch$/i
+handler.command = /^(aplemusicsearch|applemusicsearch)$/i
 handler.limit = true
 
 export default handler

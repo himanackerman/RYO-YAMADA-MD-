@@ -145,6 +145,12 @@ let handler = async (m, { conn, usedPrefix, command, args, isOwner, isAdmin, isR
       botSettings.self = global.opts.self // FIX: persist ke db
       break
 
+    case 'anticall':
+      isAll = true
+      if (!isROwner) return global.dfail('rowner', m, conn)
+      botSettings.anticall = isEnable
+      break
+
     default: {
       let totalOn = [
         chat.welcome,
@@ -166,7 +172,8 @@ let handler = async (m, { conn, usedPrefix, command, args, isOwner, isAdmin, isR
         global.opts.pconly,
         global.opts.gconly,
         chat.autolevelup,
-        global.autocorrect
+        global.autocorrect,
+        botSettings.anticall
       ].filter(Boolean).length
 
       return m.reply(`
@@ -197,6 +204,7 @@ Settings Bot
 ❏ PC Only      : ${global.opts.pconly ? '✅' : '❌'}
 ❏ GC Only      : ${global.opts.gconly ? '✅' : '❌'}
 ❏ AutoCorrect  : ${global.autocorrect ? '✅' : '❌'}
+❏ AntiCall     : ${botSettings.anticall ? '✅' : '❌'}
 
 Status : ${totalOn} fitur aktif
 

@@ -84,6 +84,8 @@ let handler = async (m, { conn, text, usedPrefix, command }) => {
     )
   }
 
+  await m.react('🕒')
+
   try {
     let res = null
     const isUrl = /^https?:\/\//i.test(input)
@@ -132,7 +134,9 @@ let handler = async (m, { conn, text, usedPrefix, command }) => {
           ...(i === 0 ? { caption } : {})
         }))
 
-        try {
+        await m.react('🕒')
+
+  try {
           await conn.sendAlbum(
             m.chat,
             albumMedias,

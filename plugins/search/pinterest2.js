@@ -1,4 +1,4 @@
-import pinterest from '../../lib/scrape/pinterest.js'
+import axios from 'axios'
 
 let handler = async (m, { conn, text, usedPrefix, command }) => {
   if (!text?.trim()) {
@@ -10,30 +10,33 @@ let handler = async (m, { conn, text, usedPrefix, command }) => {
   await m.react('🕒')
 
   try {
-    const { results } = await pinterest.search(text.trim())
+    const query = text.trim()
+    const url = `https://api-faa.my.id/faa/pinterest?q=${encodeURIComponent(query)}`
+    const { data } = await axios.get(url, { timeout: 15000 })
+    const rawResults = Array.isArray(data?.result) ? data.result : []
 
-    if (!results?.length) {
+    if (!rawResults.length) {
       await m.react('❌')
       return m.reply('Hasil Pinterest tidak ditemukan.')
     }
 
-    const items = results.slice(0, 5)
+    const items = rawResults
+      .filter((u) => typeof u === 'string' && /^https?:\/\//i.test(u))
+      .slice(0, 5)
 
     const carousel = new Carousel(conn)
-      .setBody(`*Pinterest Search*\n\n*Query* : ${text.trim()}`)
+      .setBody(`*Pinterest Search*\n\n*Query* : ${query}`)
       .setFooter(`${items.length} Hasil`)
 
-    for (const item of items) {
-      const imageUrl = item.image || item.thumb
-      const title = item.title || 'Pinterest Image'
-
+    for (let i = 0; i < items.length; i++) {
+      const imageUrl = items[i]
       carousel.addCard(
         await new Button(conn)
-          .setTitle(title)
-          .setBody(`*Title* : ${title}\n*Author* : ${item.author}`)
+          .setTitle(`Pinterest #${i + 1}`)
+          .setBody(`*Query* : ${query}`)
           .setFooter('Pinterest Search')
           .setImage(imageUrl)
-          .addUrl('Open', item.url || imageUrl)
+          .addUrl('Open', imageUrl)
           .toCard()
       )
     }
@@ -43,14 +46,14 @@ let handler = async (m, { conn, text, usedPrefix, command }) => {
   } catch (e) {
     console.error('[Pinterest Search]', e)
     await m.react('❌')
-    await m.reply(`Gagal mencari Pinterest:\n${e.message || 'Terjadi kesalahan.'}`)
+    return m.reply('Terjadi kesalahan saat mencari gambar di Pinterest.')
   }
 }
 
 handler.help = ['pinterest2 <query>']
 handler.tags = ['search']
-handler.command = /^(pin2|pinterest2)$/i
-handler.register = false
+handler.command = /^(pinterest2|pin2)$/i
+handler.register = true
 handler.limit = true
 
 export default handler

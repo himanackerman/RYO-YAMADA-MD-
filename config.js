@@ -24,10 +24,10 @@ const readMore = more.repeat(4001)
 
 /*============= MAIN INFO =============*/
 global.usePairingCode = true   // true = pairing code, false = QR
-global.pairingNumber = '62xxx' // isi buat pairing code 
+global.pairingNumber = '62883398635' // isi buat pairing code 
 global.pairingCode = '12345678'   // opsional, 8 karakter
 global.owner = [
-  ['62xxx', 'Hilman', true]
+  ['6285523568687', 'Hilman', true]
 ]
 global.mods = []
 global.prems = []
@@ -49,7 +49,7 @@ global.wm = 'ʀyᴏ yᴀᴍᴀᴅᴀ - ᴍᴅ'
 global.watermark = wm
 global.botdate = `⫹⫺ DATE: ${week} ${date}\n⫹⫺ 𝗧𝗶𝗺𝗲: ${wktuwib}`
 global.bottime = `T I M E : ${wktuwib}`
-global.stickpack = `ʀyᴏ yᴀᴍᴀᴅᴀ - ᴍᴅ ✦\nPowered by ${namebot}\nwa.me/${nomorbot}`
+global.stickpack = `ʀyᴏ yᴀᴍᴀᴅᴀ - ᴍᴅ`
 global.stickauth = `ʙy ʜɪʟᴍᴀɴ`
 global.week = `${week} ${date}`
 global.wibb = `${wktuwib}`
@@ -106,7 +106,6 @@ global.eror = 'Error!'
 
 global.APIs = {
     faa: 'https://api-faa.my.id',
-    deline: 'https://api.deline.web.id',
     nexray: 'https://api.nexray.eu.cc',
     kyzzz: 'https://api.kyzzz.eu.cc',
     xrina: 'https://apiii-xrina.my.id'

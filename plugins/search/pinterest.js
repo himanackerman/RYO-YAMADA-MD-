@@ -1,4 +1,4 @@
-import pinterest from '../../lib/scrape/pinterest.js'
+import axios from 'axios'
 
 let handler = async (m, { conn, text, usedPrefix, command }) => {
   const input = (m.quoted ? m.quoted.text : text)?.trim()
@@ -10,21 +10,24 @@ let handler = async (m, { conn, text, usedPrefix, command }) => {
   await m.reply('Sedang mencari gambar Pinterest...')
 
   try {
-    const { results } = await pinterest.search(input)
+    const url = `https://api-faa.my.id/faa/pinterest?q=${encodeURIComponent(input)}`
+    const { data } = await axios.get(url, { timeout: 15000 })
+    const rawResults = Array.isArray(data?.result) ? data.result : []
 
-    if (!results?.length) {
+    if (!rawResults.length) {
       return m.reply('Tidak ada hasil ditemukan di Pinterest.')
     }
 
-    // Ambil 10 gambar teratas
-    const sliceResults = results.slice(0, 10)
-    const albumTasks = sliceResults.map(async (v, i) => {
+    const sliceResults = rawResults
+      .filter((u) => typeof u === 'string' && /^https?:\/\//i.test(u))
+      .slice(0, 10)
+
+    const albumTasks = sliceResults.map(async (imgUrl) => {
       try {
-        const imgUrl = v.image || v.thumb
-        const buf = await pinterest.download(imgUrl)
+        const res = await axios.get(imgUrl, { responseType: 'arraybuffer', timeout: 15000 })
         return {
-          image: buf,
-          caption: `*\`Pinterest Result\`*\n\n✿ Title : ${v.title}\n✿ Author : ${v.author}\n✿ Link : ${v.url}`
+          image: Buffer.from(res.data),
+          caption: `*\`Pinterest Result\`*\n\n✿ Query : ${input}\n✿ Link : ${imgUrl}`
         }
       } catch {
         return null
@@ -43,7 +46,6 @@ let handler = async (m, { conn, text, usedPrefix, command }) => {
     } else {
       return await conn.sendMessage(m.chat, album[0], { quoted: m })
     }
-
   } catch (err) {
     console.error('Pinterest Search Error:', err)
     m.reply('Terjadi kesalahan saat mencari gambar di Pinterest.')
