@@ -24,10 +24,10 @@ const readMore = more.repeat(4001)
 
 /*============= MAIN INFO =============*/
 global.usePairingCode = true   // true = pairing code, false = QR
-global.pairingNumber = '62883398635' // isi buat pairing code 
+global.pairingNumber = '62xxx' // isi buat pairing code 
 global.pairingCode = '12345678'   // opsional, 8 karakter
 global.owner = [
-  ['6285523568687', 'Hilman', true]
+  ['62xxx', 'Hilman', true]
 ]
 global.mods = []
 global.prems = []
