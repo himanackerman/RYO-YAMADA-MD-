@@ -3,39 +3,61 @@
 * Type : Plugins ESM
 * creator : hilman
 * channel : https://whatsapp.com/channel/0029VbAYjQgKrWQulDTYcg2K
-* Note : butuh jszip ke-install di project (npm i jszip)
 */
 
 import axios from 'axios'
 import crypto from 'crypto'
 import https from 'https'
-import JSZip from 'jszip'
+import { addExif } from '../../lib/core/sticker.js'
 import { spawn } from 'child_process'
 import fs from 'fs/promises'
 import os from 'os'
 import path from 'path'
 
+const TELEGRAM_BOT_TOKEN = '' // isi token bot Telegram di sini
+
 async function telestick(url) {
   const match = url.match(/https:\/\/t\.me\/addstickers\/([^\/\?#]+)/)
   if (!match) throw 'URL tidak valid!'
 
-  const { data } = await axios.get(`https://api.nexray.eu.cc/tools/telegram-sticker?url=${encodeURIComponent(url)}`)
+  const token = TELEGRAM_BOT_TOKEN || process.env.TELEGRAM_BOT_TOKEN || global.teleToken || ''
+  if (!token) {
+    throw 'Token bot Telegram belum diisi! Isi `TELEGRAM_BOT_TOKEN` di plugins/sticker/telegram.js.'
+  }
 
-  if (!data?.status || !data?.result?.sticker?.length) {
+  const name = match[1]
+  const { data } = await axios.get(
+    `https://api.telegram.org/bot${token}/getStickerSet?name=${encodeURIComponent(name)}`,
+    { timeout: 15000 }
+  )
+
+  if (!data?.ok || !data?.result?.stickers?.length) {
     throw 'Gagal ambil sticker.'
   }
 
-  const stickers = data.result.sticker.map(st => {
-    const isVideo = st.is_animated || st.url.endsWith('.webm') || st.url.endsWith('.mp4')
-    return {
-      is_animated: isVideo,
-      is_video: isVideo,
-      url: st.url
-    }
-  })
+  const stickers = []
+  for (const st of data.result.stickers) {
+    if (st.is_animated) continue // Lottie .tgs tidak didukung WhatsApp
+    try {
+      const f = await axios.get(
+        `https://api.telegram.org/bot${token}/getFile?file_id=${encodeURIComponent(st.file_id)}`,
+        { timeout: 15000 }
+      )
+      const filePath = f?.data?.result?.file_path
+      if (!filePath) continue
+      const isVideo = Boolean(st.is_video) || filePath.endsWith('.webm') || filePath.endsWith('.mp4')
+      stickers.push({
+        is_animated: isVideo,
+        is_video: isVideo,
+        url: `https://api.telegram.org/file/bot${token}/${filePath}`
+      })
+    } catch {}
+  }
+
+  if (!stickers.length) throw 'Gagal ambil sticker.'
 
   return {
-    title: data.result.title || match[1],
+    title: data.result.title || name,
     stickers
   }
 }
@@ -311,78 +333,37 @@ async function uploadToServer(conn, buffer, { hkdf, mediaPath, mediaKey = crypto
 }
 
 async function sendCustomStickerPack(conn, m, pack, meta) {
-  const zip = new JSZip()
-  const stickersMetadata = []
+  const seen = new Set()
+  const stickers = []
+  let cover = null
+
+  const name = meta.name || global.namebot || 'Sticker Pack'
+  const publisher = meta.publisher || global.author || 'Bot'
 
   for (const item of pack) {
-    const fileName = `${toB64Url(sha256(item.buffer))}.${item.ext}`
+    if (item.isLottie) continue
+    const buffer = await addExif(item.buffer, name, publisher).catch(() => item.buffer)
+    const hash = sha256(buffer).toString('base64')
+    if (seen.has(hash)) continue
+    seen.add(hash)
 
-    zip.file(fileName, item.buffer)
-
-    stickersMetadata.push({
-      fileName,
-      isAnimated: item.isAnimated,
-      emojis: [''],
-      accessibilityLabel: '',
-      isLottie: item.isLottie,
-      mimetype: item.mimetype
-    })
+    if (!cover) cover = buffer
+    stickers.push({ data: buffer, emojis: [] })
   }
 
-  const trayIconFileName = 'tray_icon.webp'
-  const traySource = pack.find(v => !v.isLottie)?.buffer
+  if (!stickers.length) {
+    throw new Error('Tidak ada stiker valid untuk dikirim sebagai pack.')
+  }
 
-  const trayBuffer = traySource
-    ? await makeTrayWebp(traySource)
-    : await makeBlankTrayWebp()
-
-  zip.file(trayIconFileName, trayBuffer)
-
-  const archive = await zip.generateAsync({ type: 'nodebuffer', compression: 'STORE' })
-
-  const packUpload = await uploadToServer(conn, archive, {
-    hkdf: 'WhatsApp Sticker Pack Keys',
-    mediaPath: '/mms/sticker-pack'
-  })
-
-  const thumbnailBuffer = await makeThumbnailJpeg(trayBuffer)
-
-  const thumbUpload = await uploadToServer(conn, thumbnailBuffer, {
-    hkdf: 'WhatsApp Sticker Pack Thumbnail Keys',
-    mediaPath: '/mms/thumbnail-sticker-pack',
-    mediaKey: packUpload.mediaKey
-  })
-
-  await conn.relayMessage(
+  await conn.sendMessage(
     m.chat,
     {
-      messageContextInfo: {
-        messageSecret: crypto.randomBytes(32)
-      },
-      stickerPackMessage: {
-        stickerPackId: 'Pack_' + crypto.randomBytes(8).toString('hex'),
-        name: meta.name,
-        publisher: meta.publisher,
-        packDescription: meta.description,
-
-        stickers: stickersMetadata,
-
-        fileLength: packUpload.fileLength,
-        fileSha256: packUpload.fileSha256,
-        fileEncSha256: packUpload.fileEncSha256,
-        mediaKey: packUpload.mediaKey,
-        directPath: packUpload.directPath,
-        mediaKeyTimestamp: Math.floor(Date.now() / 1000),
-        stickerPackSize: packUpload.fileLength,
-        stickerPackOrigin: 2,
-
-        trayIconFileName,
-        thumbnailDirectPath: thumbUpload.directPath,
-        thumbnailSha256: thumbUpload.fileSha256,
-        thumbnailEncSha256: thumbUpload.fileEncSha256,
-        thumbnailHeight: 252,
-        thumbnailWidth: 252,
-        imageDataHash: thumbUpload.fileSha256.toString('base64')
+      stickerPack: {
+        name: meta.name || global.namebot || 'Sticker Pack',
+        publisher: meta.publisher || global.author || 'Bot',
+        description: meta.description || `${global.namebot || 'Bot'}`,
+        cover,
+        stickers
       }
     },
     {

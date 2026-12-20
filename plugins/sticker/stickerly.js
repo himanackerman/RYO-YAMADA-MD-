@@ -8,7 +8,7 @@
 import axios from 'axios'
 import crypto from 'crypto'
 import https from 'https'
-import JSZip from 'jszip'
+import { addExif } from '../../lib/core/sticker.js'
 
 if (!global.stickerlySession) global.stickerlySession = {}
 
@@ -279,85 +279,6 @@ async function uploadToServer(conn, buffer, { hkdf, mediaPath, mediaKey = crypto
   throw lastError ?? new Error('Semua host upload gagal')
 }
 
-async function sendCustomStickerPack(conn, jid, pack, options = {}) {
-  const zip = new JSZip()
-  const stickersMetadata = []
-  const hydrated = pack.map(item => ({ ...item, buffer: toBuffer(item.buffer) }))
-
-  for (const item of hydrated) {
-    const fileName = `${toB64Url(sha256(item.buffer))}.${item.ext}`
-
-    zip.file(fileName, item.buffer)
-
-    stickersMetadata.push({
-      fileName,
-      isAnimated: item.isAnimated,
-      emojis: [''],
-      accessibilityLabel: '',
-      isLottie: item.isLottie,
-      mimetype: item.mimetype,
-    })
-  }
-
-  const trayIconFileName = 'tray_icon.webp'
-  const traySource = hydrated.find(v => !v.isLottie)?.buffer
-
-  const trayBuffer = traySource
-    ? await makeTrayWebp(traySource)
-    : await makeBlankTrayWebp()
-
-  zip.file(trayIconFileName, trayBuffer)
-
-  const archive = await zip.generateAsync({ type: 'nodebuffer', compression: 'STORE' })
-
-  const packUpload = await uploadToServer(conn, archive, {
-    hkdf: 'WhatsApp Sticker Pack Keys',
-    mediaPath: '/mms/sticker-pack',
-  })
-
-  const thumbnailBuffer = await makeThumbnailJpeg(trayBuffer)
-
-  const thumbUpload = await uploadToServer(conn, thumbnailBuffer, {
-    hkdf: 'WhatsApp Sticker Pack Thumbnail Keys',
-    mediaPath: '/mms/thumbnail-sticker-pack',
-    mediaKey: packUpload.mediaKey,
-  })
-
-  return await conn.relayMessage(
-    jid,
-    {
-      messageContextInfo: {
-        messageSecret: crypto.randomBytes(32),
-      },
-      stickerPackMessage: {
-        stickerPackId: 'Pack_' + crypto.randomBytes(8).toString('hex'),
-        name: options.name || global.namebot || 'Sticker Pack',
-        publisher: options.publisher || global.author || 'Bot',
-        packDescription: options.description || ` ${global.namebot || 'Bot'}`,
-
-        stickers: stickersMetadata,
-
-        fileLength: packUpload.fileLength,
-        fileSha256: packUpload.fileSha256,
-        fileEncSha256: packUpload.fileEncSha256,
-        mediaKey: packUpload.mediaKey,
-        directPath: packUpload.directPath,
-        mediaKeyTimestamp: Math.floor(Date.now() / 1000),
-        stickerPackSize: packUpload.fileLength,
-        stickerPackOrigin: 2,
-
-        trayIconFileName,
-        thumbnailDirectPath: thumbUpload.directPath,
-        thumbnailSha256: thumbUpload.fileSha256,
-        thumbnailEncSha256: thumbUpload.fileEncSha256,
-        thumbnailHeight: 252,
-        thumbnailWidth: 252,
-        imageDataHash: thumbUpload.fileSha256.toString('base64'),
-      },
-    },
-    options.quoted ? { quoted: options.quoted } : {}
-  )
-}
 
 async function processAndSendPack(conn, m, urls, meta) {
   const size = 30
@@ -368,7 +289,9 @@ async function processAndSendPack(conn, m, urls, meta) {
   }
 
   for (const chunk of chunks) {
-    const pack = []
+    const seen = new Set()
+    const stickers = []
+    let cover = null
 
     for (const item of chunk) {
       try {
@@ -382,21 +305,38 @@ async function processAndSendPack(conn, m, urls, meta) {
         if (buffer.length < 2048) continue
 
         buffer = await normalizeSticker(buffer)
+        buffer = await addExif(
+          buffer,
+          meta.name || global.namebot || 'Sticker Pack',
+          meta.publisher || global.author || 'Bot'
+        ).catch(() => buffer)
 
-        const type = classifySticker(buffer)
-        pack.push({ buffer, ...type })
+        const hash = crypto.createHash('sha256').update(buffer).digest('base64')
+        if (seen.has(hash)) continue
+        seen.add(hash)
+
+        if (!cover) cover = buffer
+        stickers.push({ data: buffer, emojis: [] })
       } catch (e) {
         console.log('Sticker Fetch Error:', e.message)
       }
     }
 
-    if (!pack.length) continue
+    if (!stickers.length) continue
 
-    await sendCustomStickerPack(conn, m.chat, pack, {
-      name: meta.name,
-      publisher: meta.publisher,
-      quoted: m
-    })
+    await conn.sendMessage(
+      m.chat,
+      {
+        stickerPack: {
+          name: meta.name || global.namebot || 'Sticker Pack',
+          publisher: meta.publisher || global.author || 'Bot',
+          description: meta.description || `${global.namebot || 'Bot'}`,
+          cover,
+          stickers
+        }
+      },
+      { quoted: m }
+    )
 
     await new Promise(resolve => setTimeout(resolve, 1000))
   }

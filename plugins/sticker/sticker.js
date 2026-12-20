@@ -4,11 +4,10 @@
 * channel https://whatsapp.com/channel/0029VbAYjQgKrWQulDTYcg2K
 */
 
-import { sticker } from '../../lib/core/sticker.js'
+import { sticker, addExif } from '../../lib/core/sticker.js'
 import { downloadContentFromMessage } from 'baileys'
 import crypto from 'crypto'
 import https from 'https'
-import JSZip from 'jszip'
 
 function toBuffer(value) {
   if (Buffer.isBuffer(value)) return value
@@ -226,80 +225,39 @@ async function uploadToServer(conn, buffer, { hkdf, mediaPath, mediaKey = crypto
 }
 
 async function sendCustomStickerPack(conn, jid, pack, options = {}) {
-  const zip = new JSZip()
-  const stickersMetadata = []
-  const hydrated = pack.map(item => ({ ...item, buffer: toBuffer(item.buffer) }))
+  const seen = new Set()
+  const stickers = []
+  let cover = null
 
-  for (const item of hydrated) {
-    const fileName = `${toB64Url(sha256(item.buffer))}.${item.ext}`
+  const name = options.name || global.namebot || 'Sticker Pack'
+  const publisher = options.publisher || global.author || 'Bot'
 
-    zip.file(fileName, item.buffer)
+  for (const item of pack) {
+    if (item.isLottie) continue
+    let buffer = toBuffer(item.buffer)
+    buffer = await addExif(buffer, name, publisher).catch(() => buffer)
+    const hash = sha256(buffer).toString('base64')
+    if (seen.has(hash)) continue
+    seen.add(hash)
 
-    stickersMetadata.push({
-      fileName,
-      isAnimated: item.isAnimated,
-      emojis: [''],
-      accessibilityLabel: '',
-      isLottie: item.isLottie,
-      mimetype: item.mimetype,
-    })
+    if (!cover) cover = buffer
+    stickers.push({ data: buffer, emojis: [] })
   }
 
-  const trayIconFileName = 'tray_icon.webp'
-  const traySource = hydrated.find(v => !v.isLottie)?.buffer
+  if (!stickers.length) {
+    throw new Error('Tidak ada stiker valid untuk dikirim sebagai pack.')
+  }
 
-  const trayBuffer = traySource
-    ? await makeTrayWebp(traySource)
-    : await makeBlankTrayWebp()
-
-  zip.file(trayIconFileName, trayBuffer)
-
-  const archive = await zip.generateAsync({ type: 'nodebuffer', compression: 'STORE' })
-
-  const packUpload = await uploadToServer(conn, archive, {
-    hkdf: 'WhatsApp Sticker Pack Keys',
-    mediaPath: '/mms/sticker-pack',
-  })
-
-  const thumbnailBuffer = await makeThumbnailJpeg(trayBuffer)
-
-  const thumbUpload = await uploadToServer(conn, thumbnailBuffer, {
-    hkdf: 'WhatsApp Sticker Pack Thumbnail Keys',
-    mediaPath: '/mms/thumbnail-sticker-pack',
-    mediaKey: packUpload.mediaKey,
-  })
-
-  return await conn.relayMessage(
+  return await conn.sendMessage(
     jid,
     {
-      messageContextInfo: {
-        messageSecret: crypto.randomBytes(32),
-      },
-      stickerPackMessage: {
-        stickerPackId: 'Pack_' + crypto.randomBytes(8).toString('hex'),
+      stickerPack: {
         name: options.name || global.namebot || 'Sticker Pack',
         publisher: options.publisher || global.author || 'Bot',
-        packDescription: options.description || `✿ ${global.namebot || 'Bot'}`,
-
-        stickers: stickersMetadata,
-
-        fileLength: packUpload.fileLength,
-        fileSha256: packUpload.fileSha256,
-        fileEncSha256: packUpload.fileEncSha256,
-        mediaKey: packUpload.mediaKey,
-        directPath: packUpload.directPath,
-        mediaKeyTimestamp: Math.floor(Date.now() / 1000),
-        stickerPackSize: packUpload.fileLength,
-        stickerPackOrigin: 2,
-
-        trayIconFileName,
-        thumbnailDirectPath: thumbUpload.directPath,
-        thumbnailSha256: thumbUpload.fileSha256,
-        thumbnailEncSha256: thumbUpload.fileEncSha256,
-        thumbnailHeight: 252,
-        thumbnailWidth: 252,
-        imageDataHash: thumbUpload.fileSha256.toString('base64'),
-      },
+        description: options.description || `✿ ${global.namebot || 'Bot'}`,
+        cover,
+        stickers
+      }
     },
     options.quoted ? { quoted: options.quoted } : {}
   )

@@ -1,3 +1,4 @@
+import { createHash } from 'crypto'
 import { sticker, addExif } from '../../lib/core/sticker.js'
 
 let handler = async (m, { conn, text, usedPrefix, command }) => {
@@ -104,12 +105,34 @@ let handler = async (m, { conn, text, usedPrefix, command }) => {
       return m.reply('❌ Gagal menyiapkan stiker (mungkin ukuran stiker terlalu besar).')
     }
 
-    for (let i = 0; i < finalStickers.length; i++) {
-      await conn.sendMessage(m.chat, { sticker: finalStickers[i] }, { quoted: m })
-      if (i < finalStickers.length - 1) {
-        await new Promise(r => setTimeout(r, 400))
-      }
+    const hashSeen = new Set()
+    const packStickers = []
+    for (const buf of finalStickers) {
+      if (buf.length > 1024 * 1024) continue
+      const h = createHash('sha256').update(buf).digest('base64')
+      if (hashSeen.has(h)) continue
+      hashSeen.add(h)
+      packStickers.push({ data: buf, emojis: [] })
     }
+
+    if (!packStickers.length) {
+      await m.react('❌')
+      return m.reply('❌ Gagal menyiapkan stiker pack (ukuran terlalu besar).')
+    }
+
+    await conn.sendMessage(
+      m.chat,
+      {
+        stickerPack: {
+          name: authorName,
+          publisher: packAuthor,
+          description: `TikTok Sticker Pack (${packStickers.length} stiker)`,
+          cover: packStickers[0].data,
+          stickers: packStickers
+        }
+      },
+      { quoted: m }
+    )
 
     await m.react('✅')
   } catch (e) {
